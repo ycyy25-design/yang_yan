@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>选课冲突预览（小程序页面视觉还原）</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: #e9e9ee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 12px;
+  }
+  .tip { font-size: 12px; color: #888; margin-bottom: 12px; }
+
+  /* ===== 手机外壳：375pt 设计宽度，1rpx = 0.5px ===== */
+  .phone {
+    width: 375px;
+    background: #f7f7f7;
+    border-radius: 28px;
+    overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0,0,0,.18);
+    position: relative;
+    min-height: 667px;
+  }
+
+  /* ===== 以下为 WXSS 按 rpx→px(×0.5) 还原 ===== */
+  .page { padding: 12px; padding-bottom: 90px; }
+  .hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .title { font-size: 18px; font-weight: 500; }
+  .ro { font-size: 11px; color: #999; border: 1px solid #ddd; border-radius: 4px; padding: 1px 6px; }
+  .sum { font-size: 13px; color: #666; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .cfnum { color: #ff4d4f; }
+  .sched-entry {
+    flex: none; font-size: 11px; color: #07c160; background: #fff;
+    border: 1px solid #07c160; border-radius: 20px; padding: 3px 12px; cursor: pointer;
+  }
+  .sched-entry:active { background: #e7f9ef; }
+
+  /* ===== 排课预览（日历 + 课程卡片，参照课表页样式） ===== */
+  .sched {
+    position: absolute; inset: 0; z-index: 30; background: #f7f7f7;
+    display: flex; flex-direction: column;
+    transform: translateX(100%); transition: transform .25s ease;
+  }
+  .sched.show { transform: translateX(0); }
+  .sched-hd {
+    display: flex; align-items: center; gap: 4px;
+    padding: 14px 12px 10px; background: #f7f7f7; flex: none;
+  }
+  .sched-back {
+    width: 30px; height: 30px; flex: none; border: none; background: transparent;
+    font-size: 26px; line-height: 1; color: #333; cursor: pointer; padding: 0;
+  }
+  .sched-title { font-size: 20px; font-weight: 700; }
+
+  .sched-scroll { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
+
+  .cal-card { background: #fff; border-radius: 12px; padding: 14px 12px 10px; margin-bottom: 12px; }
+  .cal-top { display: flex; align-items: center; justify-content: space-between; }
+  .cal-month { font-size: 19px; font-weight: 700; color: #222; }
+  .cal-month .caret, .pill .caret { font-size: 9px; color: #999; }
+  .cal-actions { display: flex; gap: 8px; }
+  .pill {
+    font-size: 12px; color: #666; background: #fff;
+    border: 1px solid #e5e5e5; border-radius: 16px; padding: 5px 12px; cursor: pointer;
+  }
+  .pill:active { background: #f5f5f5; }
+
+  .week-strip { display: flex; margin-top: 12px; }
+  .wcell { flex: 1; text-align: center; cursor: pointer; }
+  .wlab { font-size: 13px; color: #999; }
+  .wnum {
+    width: 34px; height: 34px; line-height: 34px; margin: 6px auto 0;
+    border-radius: 50%; font-size: 17px; color: #333; font-variant-numeric: tabular-nums;
+  }
+  .wcell.today .wnum { color: #07c160; }
+  .wcell.sel .wnum { background: #07c160; color: #fff; }
+  .wdot { width: 5px; height: 5px; border-radius: 50%; margin: 4px auto 0; background: transparent; }
+  .wdot.green { background: #07c160; }
+  .wdot.red { background: #ff4d4f; }
+
+  .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; margin-top: 12px; }
+  .mcell { text-align: center; cursor: pointer; padding-bottom: 2px; }
+  .mnum {
+    width: 30px; height: 30px; line-height: 30px; margin: 0 auto;
+    border-radius: 50%; font-size: 14px; color: #333; font-variant-numeric: tabular-nums;
+  }
+  .mcell.today .mnum { color: #07c160; }
+  .mcell.sel .mnum { background: #07c160; color: #fff; }
+  .mdot { width: 4px; height: 4px; border-radius: 50%; margin: 1px auto 0; background: transparent; }
+  .mdot.green { background: #07c160; }
+  .mdot.red { background: #ff4d4f; }
+
+  .ccard {
+    background: #fff; border-radius: 12px; border-left: 4px solid #07c160;
+    padding: 14px 14px 12px; margin-bottom: 12px;
+  }
+  .ccard.conflict { border-left-color: #ff4d4f; }
+  .csec { font-size: 13px; color: #999; display: flex; align-items: center; }
+  .cdot { width: 8px; height: 8px; border-radius: 50%; background: #07c160; margin-right: 8px; }
+  .conflict .cdot { background: #ff4d4f; }
+  .cbody { display: flex; margin-top: 10px; }
+  .ctime {
+    flex: none; width: 56px; display: flex; flex-direction: column; align-items: center;
+    font-size: 17px; font-weight: 600; color: #333; font-variant-numeric: tabular-nums;
+  }
+  .ctime .vline { width: 1px; height: 16px; background: #d8d8d8; margin: 4px 0; }
+  .conflict .ctime .vline { background: #ffccc7; }
+  .cinfo { flex: 1; min-width: 0; padding-left: 4px; }
+  .cname { font-size: 17px; font-weight: 600; color: #1a1a1a; line-height: 1.4; }
+  .ctea { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: #666; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%; background: #fff4d6;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 15px;
+  }
+  .cfwarn { margin-top: 8px; font-size: 12px; color: #ff4d4f; }
+  .day-empty { text-align: center; color: #bbb; font-size: 13px; padding: 48px 0; }
+
+  .tabbar {
+    flex: none; display: flex; background: #fff;
+    padding: 6px 4px 18px; box-shadow: 0 -1px 6px rgba(0,0,0,.05);
+  }
+  .tab { flex: 1; text-align: center; font-size: 11px; color: #999; }
+  .tab-ico { display: block; font-size: 19px; line-height: 1.3; position: relative; }
+  .tab.active { color: #07c160; }
+  .badge {
+    position: absolute; top: -4px; right: calc(50% - 20px);
+    background: #ff4d4f; color: #fff; font-size: 9px; font-style: normal;
+    min-width: 14px; height: 14px; line-height: 14px; border-radius: 7px; padding: 0 3px;
+  }
+
+  .course-item { border: 1px solid #eee; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+  .course-item.conflict {
+    border-left: 4px solid #ff4d4f;
+    background: #fff2f0;
+    border-color: #ffccc7;
+  }
+  .time { font-size: 12px; color: #999; font-variant-numeric: tabular-nums; }
+  .namerow { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  .name { font-size: 15px; font-weight: 500; }
+  .tag { font-size: 10px; color: #07c160; border: 1px solid #07c160; border-radius: 4px; padding: 0 5px; line-height: 1.6; }
+  .conflict .tag { color: #999; border-color: #ddd; }
+  .teacher { font-size: 12px; color: #666; }
+  .cfw { font-size: 11px; color: #ff4d4f; margin-top: 3px; }
+
+  .empty { text-align: center; color: #999; font-size: 13px; padding: 40px 0; }
+
+  .footer {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; gap: 8px; padding: 8px 12px 20px; background: #fff;
+    box-shadow: 0 -1px 6px rgba(0,0,0,.05);
+  }
+  .btn {
+    flex: 1; border-radius: 24px; font-size: 15px;
+    height: 44px; line-height: 42px; text-align: center;
+    border: none; cursor: pointer;
+  }
+  .btn-back { background: #fff; color: #333; border: 1px solid #ddd; }
+  .btn-ok { background: #07c160; color: #fff; }
+  .btn-ok[disabled] { opacity: .4; cursor: default; }
+
+  /* ===== wx.showModal 视觉还原 ===== */
+  .mask {
+    position: absolute; inset: 0; background: rgba(0,0,0,.5);
+    display: none; align-items: center; justify-content: center; z-index: 35;
+  }
+  .mask.show { display: flex; }
+  .modal { width: 280px; background: #fff; border-radius: 12px; overflow: hidden; }
+  .modal-hd { font-size: 16px; font-weight: 500; text-align: center; padding: 20px 20px 8px; }
+  .modal-bd { font-size: 14px; color: #555; text-align: center; padding: 0 20px 20px; line-height: 1.6; white-space: pre-line; }
+  .modal-ft { display: flex; border-top: 1px solid #eee; }
+  .modal-btn { flex: 1; height: 48px; border: none; background: #fff; font-size: 16px; cursor: pointer; }
+  .modal-btn + .modal-btn { border-left: 1px solid #eee; }
+  .modal-btn[hidden] { display: none; }
+  .modal-btn.cancel { color: #333; }
+  .modal-btn.confirm { color: #07c160; font-weight: 500; }
+  .modal-btn.confirm.danger { color: #ff4d4f; }
+
+  /* ===== wx.showToast 视觉还原 ===== */
+  .toast {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: rgba(17,17,17,.85); color: #fff; border-radius: 8px;
+    padding: 14px 20px; font-size: 14px; display: none; z-index: 40;
+    text-align: center; min-width: 110px;
+  }
+  .toast.show { display: block; }
+  .toast .ico {
+    display: block; width: 38px; height: 38px; margin: 0 auto 8px;
+    border: 2px solid #fff; border-radius: 50%; position: relative;
+  }
+  .toast .ico::after {
+    content: ""; position: absolute; left: 12px; top: 6px;
+    width: 8px; height: 16px; border: solid #fff; border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+</style>
+</head>
+<body>
+  <div class="tip">小程序页面视觉还原（750rpx 设计稿，1rpx = 0.5px）· 数据由 checkConflict 逻辑实时计算</div>
+
+  <div class="phone">
+    <div class="page">
+      <div class="hd">
+        <div class="title">选课确认</div>
+        <div class="ro" id="weekRo">2026 秋季</div>
+      </div>
+      <div class="sum" id="sum"></div>
+      <div id="list"></div>
+    </div>
+
+    <div class="footer">
+      <button class="btn btn-back" id="btnBack">返回修改</button>
+      <button class="btn btn-ok" id="btnOk">确认提交</button>
+    </div>
+
+    <div class="mask" id="mask">
+      <div class="modal">
+        <div class="modal-hd" id="mTitle"></div>
+        <div class="modal-bd" id="mContent"></div>
+        <div class="modal-ft">
+          <button class="modal-btn cancel" id="mCancel">取消</button>
+          <button class="modal-btn confirm" id="mConfirm">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 排课预览（日历课表页，小程序中对应 navigateTo 的独立页） -->
+    <div class="sched" id="sched">
+      <div class="sched-hd">
+        <button class="sched-back" id="schedBack" aria-label="返回">‹</button>
+        <div class="sched-title">我的课表</div>
+      </div>
+
+      <div class="sched-scroll">
+        <div class="cal-card">
+          <div class="cal-top">
+            <div class="cal-month" id="calMonth">2026.09 <span class="caret">▼</span></div>
+            <div class="cal-actions">
+              <button class="pill" id="btnToday">回到今日</button>
+              <button class="pill" id="btnExpand">展开 <span class="caret">▼</span></button>
+            </div>
+          </div>
+          <div class="week-strip" id="weekStrip"></div>
+          <div class="month-grid" id="monthGrid" hidden></div>
+        </div>
+        <div id="dayList"></div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab"><span class="tab-ico">📅</span>活动</div>
+        <div class="tab active"><span class="tab-ico">📖</span>学习</div>
+        <div class="tab"><span class="tab-ico">🌀</span>风采</div>
+        <div class="tab"><span class="tab-ico">💬<i class="badge">3</i></span>消息</div>
+        <div class="tab"><span class="tab-ico">🙂</span>我的</div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"><span class="ico"></span><span id="toastText"></span></div>
+  </div>
+
+<script>
+  // ===== 模拟从选课页 emit 进来的数据 =====
+  const rawCourses = [
+    { id: 1, date: '周一', startTime: '08:00', endTime: '09:40', name: '高等数学（上）', tag: '必修', teacher: '王建国 教授' },
+    { id: 2, date: '周一', startTime: '09:00', endTime: '10:30', name: '大学英语（二）', tag: '必修', teacher: '李雅 讲师' },
+    { id: 3, date: '周三', startTime: '10:00', endTime: '11:40', name: '数据结构与算法', tag: '选修', teacher: '陈晓峰 副教授' }
+  ];
+
+  // ===== 与小程序页一致的冲突检测 =====
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  function checkConflict(list) {
+    return list.map(c => {
+      const mates = list.filter(o =>
+        o.id !== c.id && o.date === c.date &&
+        toMin(c.startTime) < toMin(o.endTime) &&
+        toMin(o.startTime) < toMin(c.endTime)
+      );
+      return { ...c, conflict: mates.length > 0, conflictWith: mates.map(m => m.name) };
+    });
+  }
+
+  const courses = checkConflict(rawCourses);
+  const conflictCount = courses.filter(c => c.conflict).length;
+
+  // ===== 渲染（等价 WXML） =====
+  const listEl = document.getElementById('list');
+  document.getElementById('sum').innerHTML =
+    `<span>共 ${courses.length} 门课` +
+    (conflictCount ? `，<span class="cfnum">${conflictCount} 门时间冲突</span>` : '，时间无冲突') + `</span>` +
+    `<button class="sched-entry" id="btnSched">📅 预览排课</button>`;
+
+  if (!courses.length) {
+    listEl.innerHTML = '<div class="empty">暂未选择课程</div>';
+    document.getElementById('btnOk').disabled = true;
+    const schedBtn0 = document.getElementById('btnSched');
+    if (schedBtn0) { schedBtn0.disabled = true; schedBtn0.textContent = '暂无排课'; schedBtn0.style.opacity = .4; }
+  } else {
+    listEl.innerHTML = courses.map(c => `
+      <div class="course-item${c.conflict ? ' conflict' : ''}">
+        <div class="time">${c.date} ${c.startTime}–${c.endTime}</div>
+        <div class="namerow">
+          <span class="name">${c.name}</span>
+          <span class="tag">${c.tag}</span>
+        </div>
+        <div class="teacher">${c.teacher}</div>
+        ${c.conflict ? `<div class="cfw">与「${c.conflictWith.join('、')}」时间冲突</div>` : ''}
+      </div>
+    `).join('');
+  }
+
+  // ===== wx.showModal / showToast 的浏览器模拟 =====
+  const mask = document.getElementById('mask');
+  function showModal({ title, content, confirmText = '确定', danger = false, hideCancel = false }, onConfirm) {
+    document.getElementById('mTitle').textContent = title;
+    document.getElementById('mContent').textContent = content;
+    const cancelBtn = document.getElementById('mCancel');
+    cancelBtn.hidden = hideCancel;
+    const ok = document.getElementById('mConfirm');
+    ok.textContent = confirmText;
+    ok.className = 'modal-btn confirm' + (danger ? ' danger' : '');
+    mask.classList.add('show');
+    ok.onclick = () => { mask.classList.remove('show'); onConfirm && onConfirm(); };
+    cancelBtn.onclick = () => mask.classList.remove('show');
+  }
+  function showToast(text) {
+    const t = document.getElementById('toast');
+    document.getElementById('toastText').textContent = text;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 1200);
+  }
+
+  // ===== 返回修改（小程序中为 channel.emit + navigateBack） =====
+  document.getElementById('btnBack').onclick = () => {
+    showToast('返回上一页修改');
+  };
+
+  // ===== 确认提交（含冲突二次强提醒） =====
+  document.getElementById('btnOk').onclick = () => {
+    const doSubmit = () => showToast('提交成功');
+    if (!conflictCount) {
+      showModal({ title: '确认提交', content: '提交后本学期选课将锁定，确定提交吗？' }, doSubmit);
+    } else {
+      showModal({
+        title: '存在时间冲突',
+        content: `有 ${conflictCount} 节课时间冲突，提交后可能无法同时上课，仍要提交吗？`,
+        confirmText: '仍然提交',
+        danger: true
+      }, doSubmit);
+    }
+  };
+
+  // ===== 预览排课：日历课表页（参照「我的课表」样式） =====
+  const DAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  const schedEl = document.getElementById('sched');
+
+  const pad2 = n => String(n).padStart(2, '0');
+  const isSameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const startOfWeek = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); x.setHours(0, 0, 0, 0); return x; };
+  const weekdayOf = d => DAY_NAMES[(d.getDay() + 6) % 7];
+  const coursesOn = d => courses.filter(c => c.date === weekdayOf(d))
+    .sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
+
+  const today = new Date();
+  const weekStart = startOfWeek(today);
+  let selDate = new Date(weekStart);   // 默认选中本周一
+  let monthOpen = false;
+
+  function dotCls(list) {
+    return list.some(c => c.conflict) ? 'red' : (list.length ? 'green' : '');
+  }
+
+  function renderWeekStrip() {
+    document.getElementById('weekStrip').innerHTML = DAY_NAMES.map((w, i) => {
+      const d = new Date(weekStart); d.setDate(d.getDate() + i);
+      const isToday = isSameDay(d, today);
+      const cls = ['wcell'];
+      if (isToday) cls.push('today');
+      if (isSameDay(d, selDate)) cls.push('sel');
+      const dot = dotCls(coursesOn(d));
+      return `<div class="${cls.join(' ')}" data-d="${d.toDateString()}">
+        <div class="wlab">${w}</div>
+        <div class="wnum">${isToday ? '今' : d.getDate()}</div>
+        <div class="wdot ${dot}"></div>
+      </div>`;
+    }).join('');
+    document.getElementById('weekStrip').querySelectorAll('.wcell').forEach(el => {
+      el.onclick = () => { selDate = new Date(el.dataset.d); renderAll(); };
+    });
+  }
+
+  function renderMonthGrid() {
+    const grid = document.getElementById('monthGrid');
+    if (!monthOpen) { grid.hidden = true; grid.innerHTML = ''; return; }
+    grid.hidden = false;
+    const y = today.getFullYear(), m = today.getMonth();
+    const first = new Date(y, m, 1);
+    const total = new Date(y, m + 1, 0).getDate();
+    const lead = (first.getDay() + 6) % 7;
+    let html = '';
+    for (let i = 0; i < lead; i++) html += '<div class="mcell"></div>';
+    for (let day = 1; day <= total; day++) {
+      const d = new Date(y, m, day);
+      const isToday = isSameDay(d, today);
+      const cls = ['mcell'];
+      if (isToday) cls.push('today');
+      if (isSameDay(d, selDate)) cls.push('sel');
+      const dot = dotCls(coursesOn(d));
+      html += `<div class="${cls.join(' ')}" data-d="${d.toDateString()}">
+        <div class="mnum">${day}</div><div class="mdot ${dot}"></div>
+      </div>`;
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll('.mcell[data-d]').forEach(el => {
+      el.onclick = () => { selDate = new Date(el.dataset.d); monthOpen = false; renderAll(); };
+    });
+  }
+
+  function renderDayList() {
+    const list = coursesOn(selDate);
+    const el = document.getElementById('dayList');
+    if (!list.length) {
+      el.innerHTML = `<div class="day-empty">${isSameDay(selDate, today) ? '今天没有课程安排' : '当天没有课程安排'}</div>`;
+      return;
+    }
+    el.innerHTML = list.map(c => `
+      <div class="ccard${c.conflict ? ' conflict' : ''}" data-id="${c.id}">
+        <div class="csec"><i class="cdot"></i>课后第一节</div>
+        <div class="cbody">
+          <div class="ctime">
+            <span>${c.startTime}</span>
+            <i class="vline"></i>
+            <span>${c.endTime}</span>
+          </div>
+          <div class="cinfo">
+            <div class="cname">${c.name}</div>
+            <div class="ctea"><span class="avatar">🐯</span>${c.teacher}</div>
+            ${c.conflict ? `<div class="cfwarn">⚠ 与「${c.conflictWith.join('、')}」时间冲突，请返回调整</div>` : ''}
+          </div>
+        </div>
+      </div>
+    `).join('');
+    el.querySelectorAll('.ccard').forEach(card => {
+      card.onclick = () => {
+        const c = courses.find(x => String(x.id) === card.dataset.id);
+        if (!c) return;
+        showModal({
+          title: c.name,
+          content: `${c.date} ${c.startTime}–${c.endTime}\n${c.teacher}` +
+            (c.conflict ? `\n⚠ 与「${c.conflictWith.join('、')}」时间冲突` : ''),
+          confirmText: '知道了', hideCancel: true, danger: c.conflict
+        });
+      };
+    });
+  }
+
+  function renderAll() {
+    document.getElementById('calMonth').innerHTML =
+      `${today.getFullYear()}.${pad2(today.getMonth() + 1)} <span class="caret">▼</span>`;
+    document.getElementById('btnExpand').innerHTML =
+      (monthOpen ? '收起 <span class="caret">▲</span>' : '展开 <span class="caret">▼</span>');
+    renderWeekStrip();
+    renderMonthGrid();
+    renderDayList();
+  }
+
+  document.getElementById('btnSched').onclick = () => {
+    monthOpen = false;
+    renderAll();
+    schedEl.classList.add('show');
+  };
+  document.getElementById('schedBack').onclick = () => schedEl.classList.remove('show');
+  document.getElementById('btnToday').onclick = () => {
+    selDate = new Date(today);
+    monthOpen = false;
+    renderAll();
+  };
+  document.getElementById('btnExpand').onclick = () => {
+    monthOpen = !monthOpen;
+    renderAll();
+  };
+</script>
+</body>
+</html>
